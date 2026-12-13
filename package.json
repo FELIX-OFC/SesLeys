@@ -1,0 +1,21 @@
+{
+  "name": "sesleys",
+  "version": "0.1.0",
+  "description": "Librería modular para bots de Session Messenger",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": {
+      "import": "./src/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "libsodium-wrappers-sumo": "^0.7.13",
+    "argon2": "^0.40.3",
+    "dotenv": "^16.4.5",
+    "better-sqlite3": "^11.0.0"
+  }
+}
