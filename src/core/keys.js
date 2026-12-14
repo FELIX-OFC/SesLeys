@@ -1,7 +1,8 @@
 import { toHex } from './bytes.js';
-import { sodium } from './sodium.js';
+import { sodium, sodiumReady } from './sodium.js';
 
-export function identityFromSeed(seed) {
+export async function identityFromSeed(seed) {
+  await sodiumReady();
   if (seed.length !== 32) throw new Error('seed must be 32 bytes');
   const s = sodium();
   const kp = s.crypto_sign_seed_keypair(seed);
