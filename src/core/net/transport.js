@@ -3,7 +3,7 @@ import { TransportError } from './types.js';
 
 export class TcpTransport {
   async onion(guardNode, payload, timeoutMs = 15000) {
-    return this._requestTls(guardNode, payload, timeoutMs, '/');
+    return this._requestTls(guardNode, payload, timeoutMs, '/oxen/v3/lsrpc');
   }
 
   async _requestTls(guardNode, payload, timeoutMs = 15000, path = '/') {
