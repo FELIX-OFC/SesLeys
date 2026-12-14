@@ -2,9 +2,8 @@ import { sodium, sodiumReady } from './sodium.js';
 import { identityFromSeed, wipeIdentity } from './keys.js';
 import { seedFromMnemonic } from './mnemonic.js';
 import { fromBase64, toBase64 } from './bytes.js';
-import argon2 from 'argon2';
 
-const DEFAULT_KDF = { ops: 2, mem: 16 * 1024 * 1024 };
+const DEFAULT_KDF = { ops: 3, mem: 16 * 1024 * 1024 };
 
 export class Identity {
   constructor(identity) {
@@ -50,15 +49,17 @@ export class Identity {
   }
 
   static async deriveKey(password, salt, kdfOptions) {
-    return await argon2.hash(password, {
-      type: argon2.argon2id,
-      salt: Buffer.from(salt),
-      memoryCost: kdfOptions.mem,
-      timeCost: kdfOptions.ops,
-      parallelism: 1,
-      hashLength: 32,
-      raw: true
-    });
+    await sodiumReady();
+    const s = sodium();
+    const alg = s.crypto_pwhash_ALG_ARGON2ID13;
+    return s.crypto_pwhash(
+      32,
+      new TextEncoder().encode(password.normalize('NFKC')),
+      salt,
+      kdfOptions.ops,
+      kdfOptions.mem,
+      alg
+    );
   }
 
   destroy() {
