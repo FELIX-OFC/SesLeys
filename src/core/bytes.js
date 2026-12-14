@@ -1,3 +1,5 @@
+import crypto from 'crypto';
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -63,4 +65,8 @@ export function isBase64(str) {
   } catch {
     return false;
   }
+}
+
+export function randomBytes(n) {
+  return new Uint8Array(crypto.randomBytes(n));
 }
