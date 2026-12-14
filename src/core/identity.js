@@ -4,7 +4,7 @@ import { seedFromMnemonic } from './mnemonic.js';
 import { fromBase64, toBase64 } from './bytes.js';
 import argon2 from 'argon2';
 
-const DEFAULT_KDF = { ops: 3, mem: 128 * 1024 * 1024 };
+const DEFAULT_KDF = { ops: 2, mem: 16 * 1024 * 1024 };
 
 export class Identity {
   constructor(identity) {
