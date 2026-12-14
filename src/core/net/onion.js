@@ -1,96 +1,102 @@
-import tls from 'tls';
-import { TransportError } from './types.js';
+import { concat, fromBase64, fromUtf8, isBase64, toHex, u32le, utf8, copyBytes } from '../bytes.js';
+import { sodium } from '../sodium.js';
+import crypto from 'crypto';
 
-export class TcpTransport {
-  async onion(guardNode, payload, timeoutMs = 15000) {
-    return this._requestTls(guardNode, payload, timeoutMs, '/oxen/v3/lsrpc');
+export class OnionPathError extends Error {
+  constructor(httpStatus, text, nodeNotFound) {
+    super(`onion path error ${httpStatus}${text ? `: ${text.slice(0, 120)}` : ''}`);
+    this.name = 'OnionPathError';
+    this.httpStatus = httpStatus;
+    this.text = text;
+    this.nodeNotFound = nodeNotFound;
   }
+}
 
-  async _requestTls(guardNode, payload, timeoutMs = 15000, path = '/') {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const done = (err, res) => {
-        if (settled) return;
-        settled = true;
-        if (err) reject(err);
-        else resolve(res);
-      };
+const LOKI_SALT = utf8('LOKI');
 
-      const socket = tls.connect({
-        host: guardNode.ip,
-        port: guardNode.port,
-        rejectUnauthorized: false,
-      }, () => {
-        const req = `POST ${path} HTTP/1.1\r\nHost: ${guardNode.ip}\r\nContent-Type: application/octet-stream\r\nContent-Length: ${payload.length}\r\nConnection: close\r\n\r\n`;
-        socket.write(Buffer.concat([Buffer.from(req, 'utf8'), Buffer.from(payload)]));
-      });
+async function deriveSymmetricKey(theirX25519, ourSk) {
+  const shared = sodium().crypto_scalarmult(ourSk, theirX25519);
+  const hmac = crypto.createHmac('sha256', LOKI_SALT);
+  hmac.update(shared);
+  const out = new Uint8Array(hmac.digest());
+  shared.fill(0);
+  return out;
+}
 
-      let data = Buffer.alloc(0);
-      socket.on('data', (chunk) => {
-        data = Buffer.concat([data, chunk]);
-      });
+export async function aesGcmEncrypt(key, plaintext) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', copyBytes(key), iv);
+  const ct = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return concat(iv, ct, tag);
+}
 
-      socket.on('end', () => {
-        const str = data.toString('utf8');
-        const parts = str.split('\r\n\r\n');
-        if (parts.length < 2) return done(new TransportError('invalid http response'));
-        const headers = parts[0].split('\r\n');
-        const statusLine = headers[0].split(' ');
-        const status = parseInt(statusLine[1], 10);
-        done(null, { status, body: new Uint8Array(Buffer.from(parts[1], 'binary')) });
-      });
+export async function aesGcmDecrypt(key, data) {
+  if (data.length < 12 + 16) throw new Error('onion response too short');
+  const iv = data.subarray(0, 12);
+  const tag = data.subarray(data.length - 16);
+  const ct = data.subarray(12, data.length - 16);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', copyBytes(key), iv);
+  decipher.setAuthTag(tag);
+  return new Uint8Array(Buffer.concat([decipher.update(ct), decipher.final()]));
+}
 
-      socket.on('error', (err) => done(new TransportError(err.message)));
-      socket.setTimeout(timeoutMs, () => {
-        socket.destroy();
-        done(new TransportError('timeout'));
-      });
-    });
+export async function encryptForX25519(x25519Hex, plaintext) {
+  const s = sodium();
+  const eph = s.crypto_box_keypair();
+  const pk = s.from_hex(x25519Hex);
+  const symmetricKey = await deriveSymmetricKey(pk, eph.privateKey);
+  eph.privateKey.fill(0);
+  const ciphertext = await aesGcmEncrypt(symmetricKey, plaintext);
+  return { ciphertext, symmetricKey, ephemeralKey: eph.publicKey };
+}
+
+function withJson(ciphertext, json) {
+  return concat(u32le(ciphertext.length), ciphertext, utf8(JSON.stringify(json)));
+}
+
+export async function buildSnodeOnion(path, target, rpc) {
+  const body = utf8(JSON.stringify({ jsonrpc: '2.0', method: rpc.method, params: rpc.params }));
+  const inner = withJson(body, { headers: { 'Content-Type': 'application/json' }, body: null });
+  const dest = await encryptForX25519(target.x25519, inner);
+  let ctx = dest;
+  for (let i = path.length - 1; i >= 0; i--) {
+    let routing;
+    if (i === path.length - 1) {
+      routing = { destination: target.ed25519, ephemeral_key: toHex(ctx.ephemeralKey) };
+    } else {
+      routing = { destination: path[i + 1].ed25519, ephemeral_key: toHex(ctx.ephemeralKey) };
+    }
+    ctx = await encryptForX25519(path[i].x25519, withJson(ctx.ciphertext, routing));
   }
+  const payload = withJson(ctx.ciphertext, { ephemeral_key: toHex(ctx.ephemeralKey) });
+  return { payload, key: dest.symmetricKey };
+}
 
-  async seed(host, body, timeoutMs = 15000) {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const done = (err, res) => {
-        if (settled) return;
-        settled = true;
-        if (err) reject(err);
-        else resolve(res);
-      };
-
-      const socket = tls.connect({
-        host,
-        port: 4443,
-        rejectUnauthorized: false,
-      }, () => {
-        const req = `POST /json_rpc HTTP/1.1\r\nHost: ${host}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`;
-        socket.write(Buffer.concat([Buffer.from(req, 'utf8'), Buffer.from(body)]));
-      });
-
-      let data = Buffer.alloc(0);
-      socket.on('data', (chunk) => {
-        data = Buffer.concat([data, chunk]);
-      });
-
-      socket.on('end', () => {
-        const str = data.toString('utf8');
-        const parts = str.split('\r\n\r\n');
-        if (parts.length < 2) return done(new TransportError('invalid http response'));
-        const headers = parts[0].split('\r\n');
-        const statusLine = headers[0].split(' ');
-        const status = parseInt(statusLine[1], 10);
-        done(null, { status, body: new Uint8Array(Buffer.from(parts[1], 'binary')) });
-      });
-
-      socket.on('error', (err) => done(new TransportError(err.message)));
-      socket.setTimeout(timeoutMs, () => {
-        socket.destroy();
-        done(new TransportError('timeout'));
-      });
-    });
+function checkPath(httpStatus, body) {
+  if (httpStatus === 200) return;
+  let text = '';
+  try {
+    text = fromUtf8(body, true);
+  } catch {
+    text = '';
   }
+  const nnf = text.startsWith('Next node not found: ') ? text.slice(20).trim() : null;
+  throw new OnionPathError(httpStatus, text, nnf);
+}
 
-  async probe(guardNode, body, timeoutMs = 10000) {
-    return this._requestTls(guardNode, body, timeoutMs, '/');
-  }
+export async function parseSnodeOnionResponse(httpStatus, body, key) {
+  checkPath(httpStatus, body);
+  let text = fromUtf8(body).trim();
+  if (!text) throw new OnionPathError(httpStatus, 'empty response', null);
+  try {
+    const j = JSON.parse(text);
+    if (j && typeof j.result === 'string') text = j.result;
+  } catch {}
+  if (!isBase64(text)) throw new OnionPathError(httpStatus, 'response is not base64', null);
+  const plain = await aesGcmDecrypt(key, fromBase64(text));
+  const j = JSON.parse(fromUtf8(plain));
+  const status = typeof j.status_code === 'number' ? j.status_code : j.status;
+  const b = typeof j.body === 'string' ? j.body : JSON.stringify(j.body ?? j);
+  return { status: typeof status === 'number' ? status : 0, body: b };
 }
