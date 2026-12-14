@@ -22,12 +22,22 @@ export class SessionClient extends EventEmitter {
   async connect() {
     if (!this.identity) throw new Error('Identity is required');
     await sodiumReady();
+    this.emit('log', { level: 'info', msg: 'sodium ready' });
+
     this.messages.on('message', (m) => this.emit('message', m));
     this.messages.on('message_received', (m) => this.emit('message_received', m));
-    await this.network.ensurePool();
-    await this.network.buildPaths();
+
+    try {
+      await this.network.ensurePool();
+      await this.network.buildPaths();
+      this.emit('log', { level: 'info', msg: 'network ready' });
+    } catch (err) {
+      this.emit('error', err);
+    }
+
     this.connected = true;
     this.emit('ready', { state: 'connected' });
+
     this._startPolling();
     return true;
   }
