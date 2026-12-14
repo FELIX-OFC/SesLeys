@@ -1,20 +1,12 @@
-import {
-  OnionPathError,
-  buildSnodeOnion,
-  parseSnodeOnionResponse
-} from './onion.js';
+import { OnionPathError, buildSnodeOnion, parseSnodeOnionResponse } from './onion.js';
 import { TransportError, parseSnode } from './types.js';
-import { fromUtf8, utf8, copyBytes } from '../bytes.js';
+import { fromUtf8, utf8 } from '../bytes.js';
 
 const MIN_POOL = 12;
 const POOL_MAX_AGE_MS = 24 * 3600 * 1000;
 const SEED_HOSTS = ['seed1.getsession.org', 'seed2.getsession.org', 'seed3.getsession.org'];
 const DESIRED_GUARDS = 2;
 const HOPS = 3;
-
-function subnet24(ip) {
-  return ip.slice(0, ip.lastIndexOf('.'));
-}
 
 function shuffle(arr) {
   const a = arr.slice();
@@ -71,13 +63,19 @@ export class Network {
 
     for (const host of shuffle(SEED_HOSTS)) {
       try {
-        const r = await this.transport.seed(host, body, 15000);
+        this.log('info', `probing seed ${host}`);
+        const r = await this.transport.seed(host, body, 10000);
         if (r.status !== 200) continue;
         const states = JSON.parse(fromUtf8(r.body))?.result?.service_node_states;
         if (!Array.isArray(states)) continue;
         const list = uniqueSnodes(states.map(parseSnode).filter(Boolean));
-        if (list.length >= MIN_POOL) return list;
-      } catch {}
+        if (list.length >= MIN_POOL) {
+          this.log('info', `got ${list.length} snodes from ${host}`);
+          return list;
+        }
+      } catch (err) {
+        this.log('warn', `seed ${host} failed: ${err.message}`);
+      }
     }
     throw new Error('all seed nodes failed');
   }
