@@ -4,7 +4,7 @@ import { toBase64 } from '../bytes.js';
 
 export class TcpTransport {
   async onion(guardNode, payload, timeoutMs = 15000) {
-    return this._requestTls(guardNode, payload, timeoutMs, '/oxen/v3/lsrpc');
+    return this._requestTls(guardNode, payload, timeoutMs, '/onion_req');
   }
 
   async _requestTls(guardNode, payload, timeoutMs = 15000, path = '/') {
