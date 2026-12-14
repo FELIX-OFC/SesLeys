@@ -4,7 +4,7 @@ import { TcpTransport } from '../core/net/transport.js';
 import { MessageService } from '../core/messages.js';
 import { sodiumReady } from '../core/sodium.js';
 import { retrieveRequest, storeRequest, NS, TTL } from '../core/net/swarmApi.js';
-import { toBase64, fromBase64, utf8, fromUtf8 } from '../core/bytes.js';
+import { utf8 } from '../core/bytes.js';
 
 export class SessionClient extends EventEmitter {
   constructor(options = {}) {
@@ -22,16 +22,12 @@ export class SessionClient extends EventEmitter {
   async connect() {
     if (!this.identity) throw new Error('Identity is required');
     await sodiumReady();
-
     this.messages.on('message', (m) => this.emit('message', m));
     this.messages.on('message_received', (m) => this.emit('message_received', m));
-
     await this.network.ensurePool();
     await this.network.buildPaths();
-
     this.connected = true;
     this.emit('ready', { state: 'connected' });
-
     this._startPolling();
     return true;
   }
@@ -63,17 +59,12 @@ export class SessionClient extends EventEmitter {
   async _retrieveNamespace(namespace) {
     const now = Date.now();
     const lastHash = this._lastHashes.get(namespace) ?? '';
-
     const req = retrieveRequest(this.identity, namespace, lastHash, now);
-
     const { results } = await this.network.swarmBatch(this.identity.sessionId, () => [req]);
     const [res] = results;
     if (!res || res.code !== 200) return;
-
     const messages = res.body?.messages ?? [];
-    for (const m of messages) {
-      this._handleStoredMessage(m);
-    }
+    for (const m of messages) this._handleStoredMessage(m);
   }
 
   _handleStoredMessage(stored) {
@@ -102,12 +93,10 @@ export class SessionClient extends EventEmitter {
       body: text,
       timestamp: Date.now()
     }));
-
     const req = storeRequest(chatId, payload, TTL.CONTENT, Date.now());
     const { results } = await this.network.swarmBatch(chatId, () => [req]);
     const [res] = results;
     if (!res || res.code !== 200) throw new Error('failed to store message');
-
     return {
       id: `msg_${Date.now()}`,
       sender: this.identity.sessionId,
