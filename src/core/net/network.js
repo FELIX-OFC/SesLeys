@@ -87,29 +87,10 @@ export class Network {
     this.log('info', `snode pool refreshed: ${this.pool.length}`);
   }
 
-  async probeGuard(n) {
-    try {
-      const r = await this.transport.probe(n, utf8(JSON.stringify({ method: 'info', params: {} })), 10000);
-      return r.status === 200;
-    } catch {
-      return false;
-    }
-  }
-
-  async selectGuards() {
-    const inUse = new Set(this.guards.map(g => g.ed25519));
-    const candidates = shuffle(this.pool.filter(n => !inUse.has(n.ed25519)));
-    while (this.guards.length < DESIRED_GUARDS && candidates.length) {
-      const n = candidates.pop();
-      if (await this.probeGuard(n)) {
-        this.guards.push(n);
-      }
-    }
-  }
-
   async buildPaths() {
     await this.ensurePool();
-    await this.selectGuards();
+    const guardCandidates = shuffle(this.pool).slice(0, DESIRED_GUARDS);
+    this.guards = guardCandidates;
     const guardEds = new Set(this.guards.map(g => g.ed25519));
     const others = shuffle(this.pool.filter(n => !guardEds.has(n.ed25519)));
     const paths = [];
@@ -121,6 +102,7 @@ export class Network {
       if (path.length === HOPS) paths.push(path);
     }
     this.paths = paths;
+    this.log('info', `built ${paths.length} onion paths`);
   }
 
   async getPath(exclude) {
