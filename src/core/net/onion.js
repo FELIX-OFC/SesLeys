@@ -1,4 +1,4 @@
-import { concat, fromBase64, fromUtf8, isBase64, toHex, u32le, utf8, copyBytes } from '../bytes.js';
+import { concat, fromBase64, fromUtf8, isBase64, toHex, u32le, utf8, copyBytes, toBase64 } from '../bytes.js';
 import { sodium } from '../sodium.js';
 import crypto from 'crypto';
 
