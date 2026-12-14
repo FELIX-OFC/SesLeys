@@ -55,23 +55,47 @@ function withJson(ciphertext, json) {
   return concat(u32le(ciphertext.length), ciphertext, utf8(JSON.stringify(json)));
 }
 
-export async function buildSnodeOnion(path, target, rpc) {
-  const body = utf8(JSON.stringify({ jsonrpc: '2.0', method: rpc.method, params: rpc.params }));
-  const inner = withJson(body, { headers: {} });
-  const dest = await encryptForX25519(target.x25519, inner);
+async function wrapLayers(path, dest, finalHop) {
+  if (!path.length) throw new Error('empty onion path');
   let ctx = dest;
   for (let i = path.length - 1; i >= 0; i--) {
     let routing;
     if (i === path.length - 1) {
-      routing = { destination: target.ed25519, ephemeral_key: toHex(ctx.ephemeralKey) };
+      routing = { destination: finalHop.ed25519, ephemeral_key: toHex(ctx.ephemeralKey) };
     } else {
       routing = { destination: path[i + 1].ed25519, ephemeral_key: toHex(ctx.ephemeralKey) };
     }
     ctx = await encryptForX25519(path[i].x25519, withJson(ctx.ciphertext, routing));
   }
-  const payload = withJson(ctx.ciphertext, { ephemeral_key: toHex(ctx.ephemeralKey) });
+  return withJson(ctx.ciphertext, { ephemeral_key: toHex(ctx.ephemeralKey) });
+}
+
+export async function buildSnodeOnion(path, target, rpc) {
+  const body = utf8(JSON.stringify({ jsonrpc: '2.0', method: rpc.method, params: rpc.params }));
+  const inner = withJson(body, { headers: { 'Content-Type': 'application/json' }, body: null });
+  const dest = await encryptForX25519(target.x25519, inner);
+  const payload = await wrapLayers(path, dest, { kind: 'snode', ed25519: target.ed25519 });
   return { payload, key: dest.symmetricKey };
 }
+
+export function encodeV4Request(req) {
+  const info = utf8(JSON.stringify({ method: req.method, endpoint: req.endpoint, headers: req.headers ?? {} }));
+  const parts = [utf8(`l${info.length}:`), info];
+  if (req.body !== undefined && req.body !== null && req.body.length) {
+    const b = typeof req.body === 'string' ? utf8(req.body) : req.body;
+    parts.push(utf8(`${b.length}:`), b);
+  }
+  parts.push(utf8('e'));
+  return concat(...parts);
+}
+
+export async function buildServerOnion(path, server, req) {
+  const dest = await encryptForX25519(server.x25519, encodeV4Request(req));
+  const payload = await wrapLayers(path, dest, { kind: 'server', server });
+  return { payload, key: dest.symmetricKey };
+}
+
+const NEXT_NODE_NOT_FOUND_PREFIX = 'Next node not found: ';
 
 function checkPath(httpStatus, body) {
   if (httpStatus === 200) return;
@@ -81,7 +105,9 @@ function checkPath(httpStatus, body) {
   } catch {
     text = '';
   }
-  const nnf = text.startsWith('Next node not found: ') ? text.slice(20).trim() : null;
+  const nnf = text.startsWith(NEXT_NODE_NOT_FOUND_PREFIX)
+    ? text.slice(NEXT_NODE_NOT_FOUND_PREFIX.length).trim()
+    : null;
   throw new OnionPathError(httpStatus, text, nnf);
 }
 
@@ -99,4 +125,34 @@ export async function parseSnodeOnionResponse(httpStatus, body, key) {
   const status = typeof j.status_code === 'number' ? j.status_code : j.status;
   const b = typeof j.body === 'string' ? j.body : JSON.stringify(j.body ?? j);
   return { status: typeof status === 'number' ? status : 0, body: b };
+}
+
+export async function parseServerOnionResponse(httpStatus, body, key) {
+  checkPath(httpStatus, body);
+  const plain = await aesGcmDecrypt(key, body);
+  return decodeV4Response(plain);
+}
+
+export function decodeV4Response(bin) {
+  if (!bin.length || bin[0] !== 0x6c || bin[bin.length - 1] !== 0x65) {
+    throw new Error('v4 response is missing prefix/suffix');
+  }
+  let pos = 1;
+  const readStr = () => {
+    const colon = bin.indexOf(0x3a, pos);
+    if (colon < 0) throw new Error('bad v4 response');
+    const len = Number(fromUtf8(bin.subarray(pos, colon)));
+    if (!Number.isFinite(len) || len < 0) throw new Error('bad v4 response length');
+    const start = colon + 1;
+    pos = start + len;
+    if (pos > bin.length - 1) throw new Error('v4 response truncated');
+    return bin.subarray(start, pos);
+  };
+  const meta = JSON.parse(fromUtf8(readStr()));
+  const respBody = bin[pos] === 0x65 ? new Uint8Array(0) : readStr().slice();
+  const headers = {};
+  if (meta && meta.headers && typeof meta.headers === 'object') {
+    for (const [k, v] of Object.entries(meta.headers)) headers[k.toLowerCase()] = String(v);
+  }
+  return { code: typeof meta.code === 'number' ? meta.code : 0, headers, body: respBody };
 }
