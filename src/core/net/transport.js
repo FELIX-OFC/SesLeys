@@ -1,10 +1,9 @@
 import tls from 'tls';
 import { TransportError } from './types.js';
-import { toBase64 } from '../bytes.js';
 
 export class TcpTransport {
   async onion(guardNode, payload, timeoutMs = 15000) {
-    return this._requestTls(guardNode, payload, timeoutMs, '/onion_req');
+    return this._requestTls(guardNode, payload, timeoutMs, '/oxen/v3/lsrpc');
   }
 
   async _requestTls(guardNode, payload, timeoutMs = 15000, path = '/') {
@@ -22,12 +21,8 @@ export class TcpTransport {
         port: guardNode.port,
         rejectUnauthorized: false,
       }, () => {
-        const body = JSON.stringify({
-          ciphertext: toBase64(payload),
-          ephemeral_key: guardNode.ephemeralKey || ''
-        });
-        const req = `POST ${path} HTTP/1.1\r\nHost: ${guardNode.ip}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n`;
-        socket.write(Buffer.concat([Buffer.from(req, 'utf8'), Buffer.from(body, 'utf8')]));
+        const req = `POST ${path} HTTP/1.1\r\nHost: ${guardNode.ip}\r\nContent-Type: application/octet-stream\r\nContent-Length: ${payload.length}\r\nConnection: close\r\n\r\n`;
+        socket.write(Buffer.concat([Buffer.from(req, 'utf8'), Buffer.from(payload)]));
       });
 
       let data = Buffer.alloc(0);
