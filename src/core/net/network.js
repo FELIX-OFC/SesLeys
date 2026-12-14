@@ -88,12 +88,14 @@ export class Network {
   }
 
   async selectGuards() {
+    this.log('info', 'selecting guards...');
     const guards = shuffle(this.pool).slice(0, DESIRED_GUARDS);
     this.guards = guards;
     this.log('info', `selected ${guards.length} guards`);
   }
 
   async buildPaths() {
+    this.log('info', 'building paths...');
     await this.ensurePool();
     await this.selectGuards();
     const guardEds = new Set(this.guards.map(g => g.ed25519));
