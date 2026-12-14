@@ -57,7 +57,8 @@ function withJson(ciphertext, json) {
 
 export async function buildSnodeOnion(path, target, rpc) {
   const body = utf8(JSON.stringify({ jsonrpc: '2.0', method: rpc.method, params: rpc.params }));
-  const dest = await encryptForX25519(target.x25519, body);
+  const inner = withJson(body, { headers: {} });
+  const dest = await encryptForX25519(target.x25519, inner);
   let ctx = dest;
   for (let i = path.length - 1; i >= 0; i--) {
     let routing;
