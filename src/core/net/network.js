@@ -87,22 +87,8 @@ export class Network {
     this.log('info', `snode pool refreshed: ${this.pool.length}`);
   }
 
-  async probeGuard(n) {
-    try {
-      const r = await this.transport.probe(n, utf8(JSON.stringify({ method: 'info', params: {} })), 5000);
-      return r.status === 200;
-    } catch {
-      return false;
-    }
-  }
-
   async selectGuards() {
-    const candidates = shuffle(this.pool);
-    const guards = [];
-    for (const n of candidates) {
-      if (guards.length >= DESIRED_GUARDS) break;
-      if (await this.probeGuard(n)) guards.push(n);
-    }
+    const guards = shuffle(this.pool).slice(0, DESIRED_GUARDS);
     this.guards = guards;
     this.log('info', `selected ${guards.length} guards`);
   }
