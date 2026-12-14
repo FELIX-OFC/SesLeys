@@ -120,6 +120,7 @@ export class Network {
     const path = await this.getPath(target);
     const { payload, key } = await buildSnodeOnion(path, target, { method, params });
     const res = await this.transport.onion(path[0], payload, timeoutMs);
+    this.log('debug', `snode rpc ${method} -> status ${res.status}, body ${res.body.length} bytes`);
     return await parseSnodeOnionResponse(res.status, res.body, key);
   }
 
@@ -146,6 +147,7 @@ export class Network {
       .filter(Boolean);
     if (!refresh && cached.length >= 3) return cached;
 
+    let lastErr;
     for (let attempt = 0; attempt < 4; attempt++) {
       const target = await this.randomSnode();
       try {
@@ -164,17 +166,26 @@ export class Network {
             }
           }
         }]);
-        if (res.code !== 200) continue;
+        if (res.code !== 200) {
+          lastErr = new Error(`get_swarm status ${res.code}`);
+          continue;
+        }
         const snodes = (res.body.snodes ?? []).map(parseSnode).filter(Boolean);
-        if (!snodes.length) continue;
+        if (!snodes.length) {
+          lastErr = new Error('empty swarm');
+          continue;
+        }
         for (const s of snodes) {
           if (!this.pool.find(n => n.ed25519 === s.ed25519)) this.pool.push(s);
         }
         this.swarms.set(pubkey, shuffle(snodes).map(s => s.ed25519));
         return shuffle(snodes);
-      } catch {}
+      } catch (err) {
+        lastErr = err;
+        this.log('warn', `getSwarm attempt ${attempt + 1} failed: ${err.message}`);
+      }
     }
-    throw new Error('failed to fetch swarm');
+    throw lastErr || new Error('failed to fetch swarm');
   }
 
   async swarmBatch(pubkey, build, opts = {}) {
