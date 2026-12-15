@@ -71,7 +71,7 @@ export class SessionClient extends EventEmitter {
   async _retrieveNamespace(namespace) {
     const now = Date.now();
     const lastHash = this._lastHashes.get(namespace) ?? '';
-    const req = retrieveRequest(this.identity, namespace, lastHash, now, lastHash ? undefined : 1);
+    const req = retrieveRequest(this.identity, namespace, lastHash, now);
     const { results } = await this.network.swarmBatch(this.identity.sessionId, () => [req]);
     const res = results?.[0];
     if (!res || res.code !== 200) {
@@ -88,6 +88,7 @@ export class SessionClient extends EventEmitter {
       if (messages.length) {
         const last = messages[messages.length - 1];
         if (last.hash) this._lastHashes.set(namespace, last.hash);
+        this.emit('log', { level: 'debug', msg: `initialized lastHash for namespace ${namespace}` });
       }
       return;
     }
