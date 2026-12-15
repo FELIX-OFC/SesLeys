@@ -71,9 +71,13 @@ export class SessionClient extends EventEmitter {
     const req = retrieveRequest(this.identity, namespace, lastHash, now);
     const { results } = await this.network.swarmBatch(this.identity.sessionId, () => [req]);
     const res = results?.[0];
-    if (!res || res.code !== 200) return;
+    if (!res || res.code !== 200) {
+      this.emit('log', { level: 'warn', msg: `retrieve namespace ${namespace} -> code ${res?.code}` });
+      return;
+    }
     const body = typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
     const messages = body?.messages ?? [];
+    this.emit('log', { level: 'debug', msg: `retrieve namespace ${namespace} -> ${messages.length} messages` });
     for (const m of messages) this._handleStoredMessage(m);
   }
 
