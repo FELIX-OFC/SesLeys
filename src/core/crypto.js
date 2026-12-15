@@ -149,24 +149,3 @@ export async function buildEnvelope(type, source, timestamp, content) {
     content,
   }).finish();
 }
-
-export function wrapEnvelope(envelopeBytes) {
-  const request = SignalService.WebSocketRequestMessage.encode({
-    id: 0,
-    body: envelopeBytes,
-    verb: 'PUT',
-    path: '/api/v1/message',
-  }).finish();
-  return SignalService.WebSocketMessage.encode({
-    type: 1,
-    request,
-  }).finish();
-}
-
-export async function encryptAndWrap(senderKeys, destination, plainTextBuffer) {
-  const padded = addMessagePadding(plainTextBuffer);
-  const ciphertext = await encryptUsingSessionProtocol(senderKeys, destination, padded);
-  const envelope = await buildEnvelope(6, undefined, Date.now(), ciphertext);
-  const wrapped = wrapEnvelope(envelope);
-  return Buffer.from(wrapped).toString('base64');
-}
