@@ -1,13 +1,14 @@
 import { EventEmitter } from 'events';
+import crypto from 'crypto';
 import { Network } from '../core/net/network.js';
 import { TcpTransport } from '../core/net/transport.js';
 import { MessageService } from '../core/messages.js';
-import { sodiumReady } from '../core/sodium.js';
+import { sodiumReady, sodium } from '../core/sodium.js';
 import { retrieveRequest, storeRequest, NS, TTL } from '../core/net/swarmApi.js';
-import { utf8 } from '../core/bytes.js';
 import { extractContent, decodeMessage, decryptMessage, addMessagePadding, encryptUsingSessionProtocol, buildEnvelope } from '../core/crypto.js';
 import { parseContent } from '../core/message-parser.js';
 import { SignalService } from '../core/proto.js';
+import { concat } from '../core/bytes.js';
 
 export class SessionClient extends EventEmitter {
   constructor(options = {}) {
@@ -22,6 +23,8 @@ export class SessionClient extends EventEmitter {
     this._lastHashes = new Map();
     this._initialized = new Set();
     this._seenHashes = new Set();
+    this.displayName = options.displayName ?? 'Kazuma';
+    this.avatar = options.avatar ?? undefined;
 
     this.messages.on('message', (m) => this.emit('message', m));
     this.messages.on('message_received', (m) => this.emit('message_received', m));
@@ -41,7 +44,6 @@ export class SessionClient extends EventEmitter {
 
     this.connected = true;
     this.emit('ready', { state: 'connected' });
-
     this._startPolling();
     return true;
   }
@@ -86,9 +88,7 @@ export class SessionClient extends EventEmitter {
     const isFirstPoll = !this._initialized.has(namespace);
     if (isFirstPoll) {
       this._initialized.add(namespace);
-      for (const m of messages) {
-        if (m.hash) this._seenHashes.add(m.hash);
-      }
+      for (const m of messages) if (m.hash) this._seenHashes.add(m.hash);
       if (messages.length) {
         const last = messages[messages.length - 1];
         if (last.hash) this._lastHashes.set(namespace, last.hash);
@@ -136,23 +136,50 @@ export class SessionClient extends EventEmitter {
     }
   }
 
+  _getMyProfile() {
+    return {
+      displayName: this.displayName,
+      avatar: this.avatar,
+    };
+  }
+
+  _serializeProfile(profile) {
+    let lokiProfile;
+    if (profile.avatar || profile.displayName) {
+      lokiProfile = {
+        displayName: profile.displayName,
+        profilePicture: profile.avatar?.url,
+      };
+    }
+    return {
+      lokiProfile,
+      profileKey: profile.avatar?.key,
+    };
+  }
+
   async sendMessage(chatId, content) {
     if (!this.connected) throw new Error('Client is not connected');
     const text = typeof content === 'string' ? content : content.text;
     const timestamp = Date.now();
 
+    const profile = this._serializeProfile(this._getMyProfile());
+
+    const dataMessage = {
+      body: text,
+      attachments: [],
+      preview: [],
+      timestamp,
+      expireTimer: 0,
+      flags: 0,
+      profile: profile.lokiProfile,
+    };
+
+    if (profile.profileKey && profile.profileKey.length) {
+      dataMessage.profileKey = profile.profileKey;
+    }
+
     const contentProto = SignalService.Content.encode({
-      dataMessage: {
-        body: text,
-        attachments: [],
-        preview: [],
-        timestamp,
-        expireTimer: 0,
-        flags: 0,
-        profile: {
-          displayName: 'Kazuma',
-        },
-      },
+      dataMessage,
       expirationType: 0,
       expirationTimer: 0,
     }).finish();
