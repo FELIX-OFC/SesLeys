@@ -167,7 +167,6 @@ export class SessionClient extends EventEmitter {
       attachments: [],
       preview: [],
       timestamp,
-      expireTimer: 0,
       flags: 0,
       profile: profile.lokiProfile,
     };
@@ -180,11 +179,12 @@ export class SessionClient extends EventEmitter {
       dataMessage,
       expirationType: 0,
       expirationTimer: 0,
+      sigTimestamp: timestamp,
     }).finish();
 
     const padded = addMessagePadding(contentProto);
     const ciphertext = await encryptUsingSessionProtocol(this.identity, chatId, padded);
-    const envelope = await buildEnvelope(6, undefined, timestamp, ciphertext);
+    const envelope = await buildEnvelope(6, this.identity.sessionId, timestamp, ciphertext);
     const data64 = Buffer.from(envelope).toString('base64');
 
     const req = {
@@ -192,7 +192,7 @@ export class SessionClient extends EventEmitter {
       params: {
         pubkey: chatId,
         timestamp,
-        namespace: 0,
+        namespace: NS.Default,
         ttl: TTL.CONTENT,
         data: data64,
       },
@@ -200,7 +200,7 @@ export class SessionClient extends EventEmitter {
 
     const { results } = await this.network.swarmBatch(chatId, () => [req]);
     const res = results?.[0];
-    if (!res || res.code !== 200) throw new Error('failed to store message');
+    if (!res || res.code !== 200) throw new Error(`Failed to store message: ${res?.code ?? 'unknown error'}`);
 
     return {
       id: `msg_${timestamp}`,
