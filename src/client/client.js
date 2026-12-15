@@ -8,7 +8,6 @@ import { utf8 } from '../core/bytes.js';
 import { extractContent, decodeMessage, decryptMessage, addMessagePadding, encryptUsingSessionProtocol, buildEnvelope } from '../core/crypto.js';
 import { parseContent } from '../core/message-parser.js';
 import { SignalService } from '../core/proto.js';
-import crypto from 'crypto';
 
 export class SessionClient extends EventEmitter {
   constructor(options = {}) {
@@ -141,7 +140,6 @@ export class SessionClient extends EventEmitter {
     if (!this.connected) throw new Error('Client is not connected');
     const text = typeof content === 'string' ? content : content.text;
     const timestamp = Date.now();
-    const identifier = crypto.randomUUID();
 
     const contentProto = SignalService.Content.encode({
       dataMessage: {
@@ -154,7 +152,6 @@ export class SessionClient extends EventEmitter {
         profile: {
           displayName: 'Kazuma',
         },
-        profileKey: new Uint8Array(32),
       },
       expirationType: 0,
       expirationTimer: 0,
@@ -181,7 +178,7 @@ export class SessionClient extends EventEmitter {
     if (!res || res.code !== 200) throw new Error('failed to store message');
 
     return {
-      id: identifier,
+      id: `msg_${timestamp}`,
       sender: this.identity.sessionId,
       chat: chatId,
       body: text,
