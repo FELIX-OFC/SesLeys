@@ -29,7 +29,6 @@ export class SessionClient extends EventEmitter {
 
     try {
       await this.network.ensurePool();
-      await this.network.buildPaths();
       this.emit('log', { level: 'info', msg: 'network ready' });
     } catch (err) {
       this.emit('error', err);
@@ -71,9 +70,10 @@ export class SessionClient extends EventEmitter {
     const lastHash = this._lastHashes.get(namespace) ?? '';
     const req = retrieveRequest(this.identity, namespace, lastHash, now);
     const { results } = await this.network.swarmBatch(this.identity.sessionId, () => [req]);
-    const [res] = results;
+    const res = results?.[0];
     if (!res || res.code !== 200) return;
-    const messages = res.body?.messages ?? [];
+    const body = typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
+    const messages = body?.messages ?? [];
     for (const m of messages) this._handleStoredMessage(m);
   }
 
@@ -105,7 +105,7 @@ export class SessionClient extends EventEmitter {
     }));
     const req = storeRequest(chatId, payload, TTL.CONTENT, Date.now());
     const { results } = await this.network.swarmBatch(chatId, () => [req]);
-    const [res] = results;
+    const res = results?.[0];
     if (!res || res.code !== 200) throw new Error('failed to store message');
     return {
       id: `msg_${Date.now()}`,
