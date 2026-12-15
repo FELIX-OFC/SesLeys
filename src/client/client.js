@@ -148,7 +148,7 @@ export class SessionClient extends EventEmitter {
       },
     }).finish();
 
-    const data64 = await encryptAndWrap(this.identity, chatId, contentProto);
+    const data64 = await encryptAndWrap(this.identity.identity, chatId, contentProto);
 
     const req = {
       method: 'store',
