@@ -96,6 +96,7 @@ export class SessionClient extends EventEmitter {
       const envelope = decodeMessage(rawBody);
       const plaintext = await decryptMessage(this.identity, envelope);
       const parsed = parseContent(plaintext);
+      this.emit('log', { level: 'debug', msg: `parsed message: ${JSON.stringify(parsed)}` });
       if (parsed.type === 'message') {
         this.messages.handleIncomingMessage({
           id: stored.hash ?? stored.id,
