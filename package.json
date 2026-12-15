@@ -1,6 +1,6 @@
 {
   "name": "sesleys",
-  "version": "0.1.0",
+  "version": "0.1.29",
   "description": "Librería modular para bots de Session Messenger",
   "type": "module",
   "main": "./src/index.js",
