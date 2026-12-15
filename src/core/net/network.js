@@ -1,12 +1,9 @@
-import { OnionPathError, buildSnodeOnion, parseSnodeOnionResponse } from './onion.js';
-import { TransportError, parseSnode } from './types.js';
+import { parseSnode } from './types.js';
 import { fromUtf8, utf8 } from '../bytes.js';
 
 const MIN_POOL = 12;
 const POOL_MAX_AGE_MS = 24 * 3600 * 1000;
 const SEED_HOSTS = ['seed1.getsession.org', 'seed2.getsession.org', 'seed3.getsession.org'];
-const DESIRED_GUARDS = 2;
-const HOPS = 3;
 
 function shuffle(arr) {
   const a = arr.slice();
@@ -33,8 +30,6 @@ export class Network {
     this.log = log;
     this.pool = [];
     this.poolFetchedAt = 0;
-    this.guards = [];
-    this.paths = [];
     this.swarms = new Map();
   }
 
@@ -87,56 +82,17 @@ export class Network {
     this.log('info', `snode pool refreshed: ${this.pool.length}`);
   }
 
-  async selectGuards() {
-    this.log('info', 'selecting guards...');
-    const guards = shuffle(this.pool).slice(0, DESIRED_GUARDS);
-    this.guards = guards;
-    this.log('info', `selected ${guards.length} guards`);
+  async snodeRpcOnce(target, method, params, timeoutMs = 10000) {
+    const res = await this.transport.snodeRpc(target, method, params, timeoutMs);
+    if (res.status !== 200) throw new Error(`snode returned ${res.status}`);
+    const parsed = JSON.parse(res.text);
+    if (Array.isArray(parsed?.results)) return parsed.results;
+    return parsed;
   }
 
-  async buildPaths() {
-    this.log('info', 'building paths...');
-    await this.ensurePool();
-    await this.selectGuards();
-    const guardEds = new Set(this.guards.map(g => g.ed25519));
-    const others = shuffle(this.pool.filter(n => !guardEds.has(n.ed25519)));
-    const paths = [];
-    for (const guard of this.guards) {
-      const path = [guard];
-      while (path.length < HOPS && others.length) {
-        path.push(others.pop());
-      }
-      if (path.length === HOPS) paths.push(path);
-    }
-    this.paths = paths;
-    this.log('info', `built ${paths.length} onion paths`);
-  }
-
-  async getPath(exclude) {
-    for (let i = 0; i < 4; i++) {
-      if (this.paths.length < 1) await this.buildPaths();
-      const usable = exclude ? this.paths.filter(p => !p.some(n => n.ed25519 === exclude.ed25519)) : this.paths;
-      const p = sample(usable);
-      if (p) return p;
-      this.paths = [];
-    }
-    throw new Error('no onion path available');
-  }
-
-  async snodeRpcOnce(target, method, params, timeoutMs = 15000) {
-    const path = await this.getPath(target);
-    const { payload, key } = await buildSnodeOnion(path, target, { method, params });
-    const res = await this.transport.onion(path[0], payload, timeoutMs);
-    this.log('debug', `snode rpc ${method} -> status ${res.status}, body ${res.body.length} bytes`);
-    return await parseSnodeOnionResponse(res.status, res.body, key);
-  }
-
-  async batchOnce(target, requests, method = 'batch', timeoutMs = 15000) {
+  async batchOnce(target, requests, method = 'batch', timeoutMs = 10000) {
     const r = await this.snodeRpcOnce(target, method, { requests }, timeoutMs);
-    if (r.status !== 200) throw new Error(`snode returned ${r.status}`);
-    const parsed = JSON.parse(r.body);
-    if (!Array.isArray(parsed?.results)) throw new Error('batch returned no results');
-    return parsed.results;
+    return r;
   }
 
   async randomSnode(exclude = []) {
@@ -160,18 +116,7 @@ export class Network {
       try {
         const [res] = await this.batchOnce(target, [{
           method: 'get_swarm',
-          params: {
-            pubkey,
-            params: {
-              active_only: true,
-              fields: {
-                public_ip: true,
-                storage_port: true,
-                pubkey_x25519: true,
-                pubkey_ed25519: true
-              }
-            }
-          }
+          params: { pubkey }
         }]);
         if (res.code !== 200) {
           lastErr = new Error(`get_swarm status ${res.code}`);
