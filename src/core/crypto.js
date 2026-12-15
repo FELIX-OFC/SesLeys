@@ -2,17 +2,36 @@ import { sodium, sodiumReady } from './sodium.js';
 import { SignalService } from './proto.js';
 import { concat } from './bytes.js';
 
-export function removeMessagePadding(data) {
-  if (!data || data.byteLength === 0) return data;
-  const blockSize = 16;
-  const len = data.byteLength;
-  if (len < blockSize) return data;
-  const lastBlock = data.subarray(len - blockSize);
-  const firstNonZero = lastBlock.findIndex(b => b !== 0);
-  if (firstNonZero === -1) {
-    return data.subarray(0, len - blockSize);
+const PADDING_BYTE = 0x00;
+
+export function removeMessagePadding(paddedPlaintext) {
+  for (let i = paddedPlaintext.length - 1; i >= 0; i -= 1) {
+    if (paddedPlaintext[i] === 0x80) {
+      const plaintext = new Uint8Array(i);
+      plaintext.set(paddedPlaintext.subarray(0, i));
+      return plaintext;
+    }
+    if (paddedPlaintext[i] !== PADDING_BYTE) {
+      return paddedPlaintext;
+    }
   }
-  return data.subarray(0, len - blockSize + firstNonZero);
+  throw new Error('Invalid padding');
+}
+
+export function addMessagePadding(messageBuffer) {
+  const plaintext = new Uint8Array(getPaddedMessageLength(messageBuffer.byteLength + 1) - 1);
+  plaintext.set(new Uint8Array(messageBuffer));
+  plaintext[messageBuffer.byteLength] = 0x80;
+  return plaintext;
+}
+
+function getPaddedMessageLength(originalLength) {
+  const messageLengthWithTerminator = originalLength + 1;
+  let messagePartCount = Math.floor(messageLengthWithTerminator / 160);
+  if (messageLengthWithTerminator % 160 !== 0) {
+    messagePartCount += 1;
+  }
+  return messagePartCount * 160;
 }
 
 export async function cryptoBoxSealOpen(ciphertext, recipientX25519PublicKey, recipientX25519PrivateKey) {
