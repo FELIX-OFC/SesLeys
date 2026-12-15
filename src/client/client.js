@@ -89,7 +89,8 @@ export class SessionClient extends EventEmitter {
 
   async _handleStoredMessage(stored) {
     try {
-      this.emit('log', { level: 'debug', msg: `stored.data preview: ${String(stored.data).slice(0, 80)}` });
+      if (typeof stored.data !== 'string') return;
+      if (stored.data.startsWith('eyJ')) return;
       const rawBody = extractContent(stored.data);
       if (!rawBody) return;
       const envelope = decodeMessage(rawBody);
