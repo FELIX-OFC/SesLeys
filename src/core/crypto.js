@@ -3,15 +3,16 @@ import { SignalService } from './proto.js';
 import { concat } from './bytes.js';
 
 export function removeMessagePadding(data) {
+  if (!data || data.byteLength === 0) return data;
+  const blockSize = 16;
   const len = data.byteLength;
-  if (len === 0) return data;
-  const lastByte = data[len - 1];
-  if (lastByte === 0) {
-    let end = len - 1;
-    while (end > 0 && data[end] === 0) end--;
-    return data.subarray(0, end + 1);
+  if (len < blockSize) return data;
+  const lastBlock = data.subarray(len - blockSize);
+  const firstNonZero = lastBlock.findIndex(b => b !== 0);
+  if (firstNonZero === -1) {
+    return data.subarray(0, len - blockSize);
   }
-  return data;
+  return data.subarray(0, len - blockSize + firstNonZero);
 }
 
 export async function cryptoBoxSealOpen(ciphertext, recipientX25519PublicKey, recipientX25519PrivateKey) {
