@@ -1,101 +1,81 @@
-import tls from 'tls';
+import https from 'https';
 import { TransportError } from './types.js';
-import { toBase64 } from '../bytes.js';
 
 export class TcpTransport {
-  async onion(guardNode, payload, timeoutMs = 15000) {
-    return this._requestTls(guardNode, payload, timeoutMs, '/onion_req');
-  }
+  async snodeRpc(targetNode, method, params, timeoutMs = 10000) {
+    const url = `https://${targetNode.ip}:${targetNode.port}/storage_rpc/v1`;
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      method,
+      params,
+    });
 
-  async _requestTls(guardNode, payload, timeoutMs = 15000, path = '/') {
     return new Promise((resolve, reject) => {
-      let settled = false;
-      const done = (err, res) => {
-        if (settled) return;
-        settled = true;
-        if (err) reject(err);
-        else resolve(res);
-      };
-
-      const socket = tls.connect({
-        host: guardNode.ip,
-        port: guardNode.port,
+      const req = https.request(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'WhatsApp',
+          'Accept-Language': 'en-us',
+          'Content-Length': Buffer.byteLength(body),
+        },
         rejectUnauthorized: false,
-      }, () => {
-        const body = JSON.stringify({
-          ciphertext: toBase64(payload),
-          ephemeral_key: guardNode.ephemeralKey || ''
+        timeout: timeoutMs,
+      }, (res) => {
+        let data = '';
+        res.on('data', (chunk) => { data += chunk; });
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode,
+            body: new Uint8Array(Buffer.from(data, 'utf8')),
+            text: data,
+          });
         });
-        const req = `POST ${path} HTTP/1.1\r\nHost: ${guardNode.ip}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n`;
-        socket.write(Buffer.concat([Buffer.from(req, 'utf8'), Buffer.from(body, 'utf8')]));
       });
 
-      let data = Buffer.alloc(0);
-      socket.on('data', (chunk) => {
-        data = Buffer.concat([data, chunk]);
+      req.on('error', (err) => reject(new TransportError(err.message)));
+      req.on('timeout', () => {
+        req.destroy();
+        reject(new TransportError('timeout'));
       });
 
-      socket.on('end', () => {
-        const str = data.toString('utf8');
-        const parts = str.split('\r\n\r\n');
-        if (parts.length < 2) return done(new TransportError('invalid http response'));
-        const headers = parts[0].split('\r\n');
-        const statusLine = headers[0].split(' ');
-        const status = parseInt(statusLine[1], 10);
-        done(null, { status, body: new Uint8Array(Buffer.from(parts[1], 'binary')) });
-      });
-
-      socket.on('error', (err) => done(new TransportError(err.message)));
-      socket.setTimeout(timeoutMs, () => {
-        socket.destroy();
-        done(new TransportError('timeout'));
-      });
+      req.write(body);
+      req.end();
     });
   }
 
   async seed(host, body, timeoutMs = 15000) {
     return new Promise((resolve, reject) => {
-      let settled = false;
-      const done = (err, res) => {
-        if (settled) return;
-        settled = true;
-        if (err) reject(err);
-        else resolve(res);
-      };
-
-      const socket = tls.connect({
-        host,
-        port: 4443,
+      const bodyStr = Buffer.from(body).toString('utf8');
+      const req = https.request(`https://${host}:4443/json_rpc`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'WhatsApp',
+          'Accept-Language': 'en-us',
+          'Content-Length': Buffer.byteLength(bodyStr),
+        },
         rejectUnauthorized: false,
-      }, () => {
-        const req = `POST /json_rpc HTTP/1.1\r\nHost: ${host}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n`;
-        socket.write(Buffer.concat([Buffer.from(req, 'utf8'), Buffer.from(body)]));
+        timeout: timeoutMs,
+      }, (res) => {
+        let data = '';
+        res.on('data', (chunk) => { data += chunk; });
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode,
+            body: new Uint8Array(Buffer.from(data, 'utf8')),
+          });
+        });
       });
 
-      let data = Buffer.alloc(0);
-      socket.on('data', (chunk) => {
-        data = Buffer.concat([data, chunk]);
+      req.on('error', (err) => reject(new TransportError(err.message)));
+      req.on('timeout', () => {
+        req.destroy();
+        reject(new TransportError('timeout'));
       });
 
-      socket.on('end', () => {
-        const str = data.toString('utf8');
-        const parts = str.split('\r\n\r\n');
-        if (parts.length < 2) return done(new TransportError('invalid http response'));
-        const headers = parts[0].split('\r\n');
-        const statusLine = headers[0].split(' ');
-        const status = parseInt(statusLine[1], 10);
-        done(null, { status, body: new Uint8Array(Buffer.from(parts[1], 'binary')) });
-      });
-
-      socket.on('error', (err) => done(new TransportError(err.message)));
-      socket.setTimeout(timeoutMs, () => {
-        socket.destroy();
-        done(new TransportError('timeout'));
-      });
+      req.write(bodyStr);
+      req.end();
     });
-  }
-
-  async probe(guardNode, body, timeoutMs = 10000) {
-    return this._requestTls(guardNode, body, timeoutMs, '/oxen/v3/lsrpc');
   }
 }
