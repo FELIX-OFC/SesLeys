@@ -19,15 +19,16 @@ export class SessionClient extends EventEmitter {
     this.pollInterval = options.pollIntervalMs ?? 3000;
     this._pollTimer = null;
     this._lastHashes = new Map();
+    this._initialized = new Set();
+
+    this.messages.on('message', (m) => this.emit('message', m));
+    this.messages.on('message_received', (m) => this.emit('message_received', m));
   }
 
   async connect() {
     if (!this.identity) throw new Error('Identity is required');
     await sodiumReady();
     this.emit('log', { level: 'info', msg: 'sodium ready' });
-
-    this.messages.on('message', (m) => this.emit('message', m));
-    this.messages.on('message_received', (m) => this.emit('message_received', m));
 
     try {
       await this.network.ensurePool();
@@ -70,7 +71,7 @@ export class SessionClient extends EventEmitter {
   async _retrieveNamespace(namespace) {
     const now = Date.now();
     const lastHash = this._lastHashes.get(namespace) ?? '';
-    const req = retrieveRequest(this.identity, namespace, lastHash, now);
+    const req = retrieveRequest(this.identity, namespace, lastHash, now, lastHash ? undefined : 1);
     const { results } = await this.network.swarmBatch(this.identity.sessionId, () => [req]);
     const res = results?.[0];
     if (!res || res.code !== 200) {
@@ -80,6 +81,17 @@ export class SessionClient extends EventEmitter {
     const body = typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
     const messages = body?.messages ?? [];
     this.emit('log', { level: 'debug', msg: `retrieve namespace ${namespace} -> ${messages.length} messages` });
+
+    const isFirstPoll = !this._initialized.has(namespace);
+    if (isFirstPoll) {
+      this._initialized.add(namespace);
+      if (messages.length) {
+        const last = messages[messages.length - 1];
+        if (last.hash) this._lastHashes.set(namespace, last.hash);
+      }
+      return;
+    }
+
     for (const m of messages) await this._handleStoredMessage(m);
     if (messages.length) {
       const last = messages[messages.length - 1];
