@@ -1,123 +1,24 @@
-import { EventEmitter } from 'events';
-import { Network } from '../core/net/network.js';
-import { TcpTransport } from '../core/net/transport.js';
-import { MessageService } from '../core/messages.js';
-import { sodiumReady } from '../core/sodium.js';
-import { retrieveRequest, storeRequest, NS, TTL } from '../core/net/swarmApi.js';
-import { utf8 } from '../core/bytes.js';
+import { extractContent, decodeMessage, decryptMessage } from '../core/crypto.js';
+import { parseContent } from '../core/message-parser.js';
 
-export class SessionClient extends EventEmitter {
-  constructor(options = {}) {
-    super();
-    this.identity = options.identity;
-    this.transport = options.transport ?? new TcpTransport();
-    this.network = new Network(this.transport, (level, msg) => this.emit('log', { level, msg }));
-    this.messages = new MessageService(this);
-    this.connected = false;
-    this.pollInterval = options.pollIntervalMs ?? 3000;
-    this._pollTimer = null;
-    this._lastHashes = new Map();
-  }
-
-  async connect() {
-    if (!this.identity) throw new Error('Identity is required');
-    await sodiumReady();
-    this.emit('log', { level: 'info', msg: 'sodium ready' });
-
-    this.messages.on('message', (m) => this.emit('message', m));
-    this.messages.on('message_received', (m) => this.emit('message_received', m));
-
-    try {
-      await this.network.ensurePool();
-      this.emit('log', { level: 'info', msg: 'network ready' });
-    } catch (err) {
-      this.emit('error', err);
+_handleStoredMessage(stored) {
+  try {
+    const rawBody = extractContent(stored.data);
+    if (!rawBody) return;
+    const envelope = decodeMessage(rawBody);
+    const plaintext = decryptMessage(this.identity, envelope);
+    const parsed = parseContent(plaintext);
+    if (parsed.type === 'message') {
+      this.messages.handleIncomingMessage({
+        id: stored.hash ?? stored.id,
+        sender: envelope.source,
+        chat: envelope.source,
+        body: parsed.body,
+        type: 'text',
+        timestamp: parsed.timestamp || Date.now()
+      });
     }
-
-    this.connected = true;
-    this.emit('ready', { state: 'connected' });
-
-    this._startPolling();
-    return true;
-  }
-
-  async disconnect(reason = 'manual') {
-    this.connected = false;
-    if (this._pollTimer) {
-      clearInterval(this._pollTimer);
-      this._pollTimer = null;
-    }
-    this.emit('disconnected', { state: 'disconnected', meta: { reason } });
-    return true;
-  }
-
-  _startPolling() {
-    if (this._pollTimer) clearInterval(this._pollTimer);
-    this._pollTimer = setInterval(() => {
-      this._poll().catch(err => this.emit('error', err));
-    }, this.pollInterval);
-    if (this._pollTimer.unref) this._pollTimer.unref();
-    this._poll().catch(err => this.emit('error', err));
-  }
-
-  async _poll() {
-    if (!this.connected) return;
-    await this._retrieveNamespace(NS.Default);
-  }
-
-  async _retrieveNamespace(namespace) {
-    const now = Date.now();
-    const lastHash = this._lastHashes.get(namespace) ?? '';
-    const req = retrieveRequest(this.identity, namespace, lastHash, now);
-    const { results } = await this.network.swarmBatch(this.identity.sessionId, () => [req]);
-    const res = results?.[0];
-    if (!res || res.code !== 200) {
-      this.emit('log', { level: 'warn', msg: `retrieve namespace ${namespace} -> code ${res?.code}` });
-      return;
-    }
-    const body = typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
-    const messages = body?.messages ?? [];
-    this.emit('log', { level: 'debug', msg: `retrieve namespace ${namespace} -> ${messages.length} messages` });
-    for (const m of messages) this._handleStoredMessage(m);
-  }
-
-  _handleStoredMessage(stored) {
-    try {
-      const data = JSON.parse(stored.data);
-      if (data && data.type === 'message') {
-        this.messages.handleIncomingMessage({
-          id: stored.hash ?? stored.id,
-          sender: data.sender,
-          chat: data.chat ?? data.sender,
-          body: data.body,
-          type: data.type ?? 'text',
-          timestamp: data.timestamp ?? Date.now()
-        });
-      }
-    } catch {}
-  }
-
-  async sendMessage(chatId, content) {
-    if (!this.connected) throw new Error('Client is not connected');
-    const text = typeof content === 'string' ? content : content.text;
-    const payload = utf8(JSON.stringify({
-      type: 'message',
-      sender: this.identity.sessionId,
-      chat: chatId,
-      body: text,
-      timestamp: Date.now()
-    }));
-    const req = storeRequest(chatId, payload, TTL.CONTENT, Date.now());
-    const { results } = await this.network.swarmBatch(chatId, () => [req]);
-    const res = results?.[0];
-    if (!res || res.code !== 200) throw new Error('failed to store message');
-    return {
-      id: `msg_${Date.now()}`,
-      sender: this.identity.sessionId,
-      chat: chatId,
-      body: text,
-      type: 'text',
-      timestamp: Date.now()
-    };
+  } catch (err) {
+    this.emit('log', { level: 'warn', msg: `decrypt failed: ${err.message}` });
   }
 }
