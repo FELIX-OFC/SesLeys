@@ -149,6 +149,10 @@ export class SessionClient extends EventEmitter {
         timestamp,
         expireTimer: 0,
         flags: 0,
+        profile: {
+          displayName: 'Kazuma',
+        },
+        profileKey: new Uint8Array(32),
       },
       expirationType: 0,
       expirationTimer: 0,
