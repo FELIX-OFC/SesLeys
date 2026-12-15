@@ -187,9 +187,6 @@ export class SessionClient extends EventEmitter {
     const envelope = await buildEnvelope(6, this.identity.sessionId, timestamp, ciphertext);
     const data64 = Buffer.from(envelope).toString('base64');
 
-    const swarms = await this.network.getSwarm(chatId);
-    const target = swarms[Math.floor(Math.random() * swarms.length)];
-
     const req = {
       method: 'store',
       params: {
@@ -201,7 +198,7 @@ export class SessionClient extends EventEmitter {
       },
     };
 
-    const results = await this.network.batchOnce(target, [req]);
+    const { results } = await this.network.swarmBatch(chatId, () => [req]);
     const res = results?.[0];
     if (!res || res.code !== 200) throw new Error(`Failed to store message: ${res?.code ?? 'unknown error'}`);
 
