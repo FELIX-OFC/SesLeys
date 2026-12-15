@@ -5,7 +5,7 @@ import { MessageService } from '../core/messages.js';
 import { sodiumReady } from '../core/sodium.js';
 import { retrieveRequest, storeRequest, NS, TTL } from '../core/net/swarmApi.js';
 import { utf8 } from '../core/bytes.js';
-import { extractContent, decodeMessage, decryptMessage, encryptAndWrap, buildEnvelope, encryptUsingSessionProtocol, addMessagePadding } from '../core/crypto.js';
+import { extractContent, decodeMessage, decryptMessage, encryptAndWrap } from '../core/crypto.js';
 import { parseContent } from '../core/message-parser.js';
 import { SignalService } from '../core/proto.js';
 
@@ -148,10 +148,7 @@ export class SessionClient extends EventEmitter {
       },
     }).finish();
 
-    const padded = addMessagePadding(contentProto);
-    const ciphertext = await encryptUsingSessionProtocol(this.identity, chatId, padded);
-    const envelope = await buildEnvelope(6, undefined, timestamp, ciphertext);
-    const data64 = Buffer.from(envelope).toString('base64');
+    const data64 = await encryptAndWrap(this.identity, chatId, contentProto);
 
     const req = {
       method: 'store',
