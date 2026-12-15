@@ -16,6 +16,7 @@
     "libsodium-wrappers-sumo": "0.7.15",
     "argon2": "^0.40.3",
     "dotenv": "^16.4.5",
-    "better-sqlite3": "^11.0.0"
+    "better-sqlite3": "^11.0.0",
+    "protobufjs": "^7.4.0"
   }
 }
