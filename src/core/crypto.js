@@ -2,11 +2,16 @@ import { sodium, sodiumReady } from './sodium.js';
 import { SignalService } from './proto.js';
 import { concat } from './bytes.js';
 
-export async function removeMessagePadding(data) {
-  await sodiumReady();
-  const s = sodium();
-  const blockSize = 16;
-  return s.crypto_aead_xchacha20poly1305_ietf_decrypt ? data : data;
+export function removeMessagePadding(data) {
+  const len = data.byteLength;
+  if (len === 0) return data;
+  const lastByte = data[len - 1];
+  if (lastByte === 0) {
+    let end = len - 1;
+    while (end > 0 && data[end] === 0) end--;
+    return data.subarray(0, end + 1);
+  }
+  return data;
 }
 
 export async function cryptoBoxSealOpen(ciphertext, recipientX25519PublicKey, recipientX25519PrivateKey) {
