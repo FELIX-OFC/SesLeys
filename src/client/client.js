@@ -80,19 +80,20 @@ export class SessionClient extends EventEmitter {
     const body = typeof res.body === 'string' ? JSON.parse(res.body) : res.body;
     const messages = body?.messages ?? [];
     this.emit('log', { level: 'debug', msg: `retrieve namespace ${namespace} -> ${messages.length} messages` });
-    for (const m of messages) this._handleStoredMessage(m);
+    for (const m of messages) await this._handleStoredMessage(m);
     if (messages.length) {
       const last = messages[messages.length - 1];
       if (last.hash) this._lastHashes.set(namespace, last.hash);
     }
   }
 
-  _handleStoredMessage(stored) {
+  async _handleStoredMessage(stored) {
     try {
+      this.emit('log', { level: 'debug', msg: `stored.data preview: ${String(stored.data).slice(0, 80)}` });
       const rawBody = extractContent(stored.data);
       if (!rawBody) return;
       const envelope = decodeMessage(rawBody);
-      const plaintext = decryptMessage(this.identity, envelope);
+      const plaintext = await decryptMessage(this.identity, envelope);
       const parsed = parseContent(plaintext);
       if (parsed.type === 'message') {
         this.messages.handleIncomingMessage({
