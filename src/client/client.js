@@ -20,6 +20,8 @@ export class SessionClient extends EventEmitter {
     this._pollTimer = null;
     this._lastHashes = new Map();
     this._initialized = new Set();
+    this._seenHashes = new Set();
+    this._connectedAt = 0;
 
     this.messages.on('message', (m) => this.emit('message', m));
     this.messages.on('message_received', (m) => this.emit('message_received', m));
@@ -38,6 +40,7 @@ export class SessionClient extends EventEmitter {
     }
 
     this.connected = true;
+    this._connectedAt = Date.now();
     this.emit('ready', { state: 'connected' });
 
     this._startPolling();
@@ -85,15 +88,21 @@ export class SessionClient extends EventEmitter {
     const isFirstPoll = !this._initialized.has(namespace);
     if (isFirstPoll) {
       this._initialized.add(namespace);
+      for (const m of messages) {
+        if (m.hash) this._seenHashes.add(m.hash);
+      }
       if (messages.length) {
         const last = messages[messages.length - 1];
         if (last.hash) this._lastHashes.set(namespace, last.hash);
-        this.emit('log', { level: 'debug', msg: `initialized lastHash for namespace ${namespace}` });
       }
       return;
     }
 
-    for (const m of messages) await this._handleStoredMessage(m);
+    for (const m of messages) {
+      if (m.hash && this._seenHashes.has(m.hash)) continue;
+      if (m.hash) this._seenHashes.add(m.hash);
+      await this._handleStoredMessage(m);
+    }
     if (messages.length) {
       const last = messages[messages.length - 1];
       if (last.hash) this._lastHashes.set(namespace, last.hash);
