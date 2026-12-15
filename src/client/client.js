@@ -1,14 +1,12 @@
 import { EventEmitter } from 'events';
-import crypto from 'crypto';
 import { Network } from '../core/net/network.js';
 import { TcpTransport } from '../core/net/transport.js';
 import { MessageService } from '../core/messages.js';
-import { sodiumReady, sodium } from '../core/sodium.js';
-import { retrieveRequest, storeRequest, NS, TTL } from '../core/net/swarmApi.js';
+import { sodiumReady } from '../core/sodium.js';
+import { retrieveRequest, NS, TTL } from '../core/net/swarmApi.js';
 import { extractContent, decodeMessage, decryptMessage, addMessagePadding, encryptUsingSessionProtocol, buildEnvelope } from '../core/crypto.js';
 import { parseContent } from '../core/message-parser.js';
 import { SignalService } from '../core/proto.js';
-import { concat } from '../core/bytes.js';
 
 export class SessionClient extends EventEmitter {
   constructor(options = {}) {
