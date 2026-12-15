@@ -5,8 +5,9 @@ import { MessageService } from '../core/messages.js';
 import { sodiumReady } from '../core/sodium.js';
 import { retrieveRequest, storeRequest, NS, TTL } from '../core/net/swarmApi.js';
 import { utf8 } from '../core/bytes.js';
-import { extractContent, decodeMessage, decryptMessage } from '../core/crypto.js';
+import { extractContent, decodeMessage, decryptMessage, encryptAndWrap } from '../core/crypto.js';
 import { parseContent } from '../core/message-parser.js';
+import { SignalService } from '../core/proto.js';
 
 export class SessionClient extends EventEmitter {
   constructor(options = {}) {
@@ -138,24 +139,39 @@ export class SessionClient extends EventEmitter {
   async sendMessage(chatId, content) {
     if (!this.connected) throw new Error('Client is not connected');
     const text = typeof content === 'string' ? content : content.text;
-    const payload = utf8(JSON.stringify({
-      type: 'message',
-      sender: this.identity.sessionId,
-      chat: chatId,
-      body: text,
-      timestamp: Date.now()
-    }));
-    const req = storeRequest(chatId, payload, TTL.CONTENT, Date.now());
+    const timestamp = Date.now();
+
+    const contentProto = SignalService.Content.encode({
+      dataMessage: {
+        body: text,
+        timestamp,
+      },
+    }).finish();
+
+    const data64 = await encryptAndWrap(this.identity, chatId, contentProto);
+
+    const req = {
+      method: 'store',
+      params: {
+        pubkey: chatId,
+        timestamp,
+        namespace: 0,
+        ttl: TTL.CONTENT,
+        data: data64,
+      },
+    };
+
     const { results } = await this.network.swarmBatch(chatId, () => [req]);
     const res = results?.[0];
     if (!res || res.code !== 200) throw new Error('failed to store message');
+
     return {
-      id: `msg_${Date.now()}`,
+      id: `msg_${timestamp}`,
       sender: this.identity.sessionId,
       chat: chatId,
       body: text,
       type: 'text',
-      timestamp: Date.now()
+      timestamp,
     };
   }
 }
