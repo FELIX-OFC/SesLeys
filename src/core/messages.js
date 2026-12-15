@@ -1,6 +1,4 @@
 import { EventEmitter } from 'events';
-import { utf8, fromUtf8, toBase64, fromBase64 } from './bytes.js';
-import { sodium } from './sodium.js';
 
 export class MessageService extends EventEmitter {
   constructor(client) {
@@ -18,6 +16,7 @@ export class MessageService extends EventEmitter {
       this.seenIds.delete(first);
     }
 
+    const client = this.client;
     const message = {
       id: raw.id,
       sender: raw.sender,
@@ -27,7 +26,7 @@ export class MessageService extends EventEmitter {
       timestamp: raw.timestamp ?? Date.now(),
       raw,
       async reply(content) {
-        return this.client.sendMessage(this.chat, content);
+        return client.sendMessage(this.chat, content);
       }
     };
 
